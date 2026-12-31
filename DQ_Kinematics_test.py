@@ -28,7 +28,7 @@ import numpy
 from dqrobotics.robots import KukaLw4Robot, KukaYoubotRobot, FrankaEmikaPandaRobot
 from dqrobotics import *
 from DQ_test_facilities import *
-from dqrobotics.robot_modeling import DQ_SerialWholeBody
+from dqrobotics.robot_modeling import DQ_Kinematics, DQ_SerialWholeBody
 
 # The data from MATLAB
 mat = scipy.io.loadmat('DQ_Kinematics_test.mat')
@@ -219,6 +219,62 @@ class DQTestCase(unittest.TestCase):
                 serial_manipulator_robot.line_to_line_angle_jacobian(Jl, get_line_from_dq(x, k_), get_line_from_dq(h, k_)),
                 result,
                 12, "Error in test_line_to_line_angle_jacobian")
+
+
+class DQKinematicsResidualTestCase(unittest.TestCase):
+    """Keep the robot fixed and differentiate the workspace motion at t = 0."""
+
+    def test_point_to_point_residual(self):
+        # From (1, 2, 0) to (4 - t, t, 0), squared distance is (3 - t)^2 + (t - 2)^2.
+        residual = DQ_Kinematics.point_to_point_residual(i_ + 2*j_, 4*i_, -i_ + j_)
+        self.assertAlmostEqual(residual, -10.0, places=12)
+
+    def test_point_to_line_residual(self):
+        # The line passes through (1 + t, 0, 0) with direction (0, sin(t), cos(t)).
+        # Squared distance from (3, 2, 1) is (2 - t)^2 + (2*cos(t) - sin(t))^2.
+        line = k_ - E_*j_
+        line_dot = j_ + E_*(k_ - j_)
+        residual = DQ_Kinematics.point_to_line_residual(3*i_ + 2*j_ + k_, line, line_dot)
+        self.assertAlmostEqual(residual, -8.0, places=12)
+
+    def test_line_to_point_residual(self):
+        # The line is parallel to z through (1, 0, 0). Motion along z has no effect.
+        # Squared distance is (2 + t)^2 + (1 + 2*t)^2.
+        line = k_ - E_*j_
+        residual = DQ_Kinematics.line_to_point_residual(line, 3*i_ + j_, i_ + 2*j_ - k_)
+        self.assertAlmostEqual(residual, 8.0, places=12)
+
+    def test_point_to_plane_residual(self):
+        # For normal (sin(t), 0, cos(t)) and offset 1 + 2*t, the signed
+        # distance from (5, 0, 3) is 5*sin(t) + 3*cos(t) - (1 + 2*t).
+        residual = DQ_Kinematics.point_to_plane_residual(5*i_ + 3*k_, i_ + 2*E_)
+        self.assertAlmostEqual(residual, 3.0, places=12)
+
+    def test_plane_to_point_residual(self):
+        # Only the y component of the velocity changes signed distance to y = 3.
+        residual = DQ_Kinematics.plane_to_point_residual(j_ + 3*E_, i_ - 2*j_)
+        self.assertAlmostEqual(residual, -2.0, places=12)
+
+    def test_line_to_line_residual_parallel(self):
+        # The two vertical lines are separated by 2 - t along x.
+        residual = DQ_Kinematics.line_to_line_residual(k_, k_ - 2*E_*j_, E_*j_)
+        self.assertAlmostEqual(residual, -4.0, places=12)
+
+    def test_line_to_line_residual_skew(self):
+        # Rotate the workspace line about z while translating it up from z = 2.
+        # Its squared distance to the x-axis stays (2 + t)^2 as the angle changes.
+        direction = 0.6*i_ + 0.8*j_
+        direction_dot = cross(k_, direction)
+        line = direction + E_*cross(2*k_, direction)
+        line_dot = direction_dot + E_*(cross(k_, direction) + cross(2*k_, direction_dot))
+        residual = DQ_Kinematics.line_to_line_residual(i_, line, line_dot)
+        self.assertAlmostEqual(residual, 4.0, places=12)
+
+    def test_line_to_line_angle_residual(self):
+        # Rotating the y-axis about z gives a squared direction difference
+        # of 2 - 2*cos(pi/2 + t) relative to the x-axis.
+        residual = DQ_Kinematics.line_to_line_angle_residual(i_, j_, -i_)
+        self.assertAlmostEqual(residual, 2.0, places=12)
 
 
 if __name__ == '__main__':
